@@ -1,4 +1,4 @@
-# Project Canary — Hardest
+# Project Canary — Hardest Binder
 
 **Agentic OS control plane** that binds the classic Project Canary / Seals Agent Desktop primitives into enforceable invariants:
 

@@ -1,0 +1,9 @@
+{
+  "name": "default",
+  "allowed_tools": ["python3", "sh", "echo"],
+  "fs_ro": ["/usr", "/lib", "/lib64"],
+  "fs_rw": ["/tmp"],
+  "network": false,
+  "requires_approval": true,
+  "max_lifetime_sec": 300
+}

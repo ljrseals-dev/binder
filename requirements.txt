@@ -1,0 +1,10 @@
+# Core
+cryptography>=41.0.0          # Ed25519 signatures for TUF gate
+
+# Optional (agent still runs without them)
+# python-tuf>=3.0.0           # full TUF Updater if you want production metadata later
+
+# Development / testing
+pytest>=7.0
+black>=23.0
+mypy>=1.0

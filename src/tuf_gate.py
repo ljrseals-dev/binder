@@ -30,75 +30,52 @@ class TufMetadata:
 
 
 class TufGate:
-    def __init__(self, trusted_root_pubkey: Ed25519PublicKey):
+    """One trusted key signs all four roles. Version, expiry and payload are read
+    only from the signed bytes: {"role","version","expires","payload"}."""
+
+    def __init__(self, trusted_root_pubkey: Ed25519PublicKey, state_path: Optional[Path] = None):
         self.trusted_root_pubkey = trusted_root_pubkey
+        self.state_path = Path(state_path) if state_path else None
         self.trusted_versions: Dict[str, int] = {}
+        if self.state_path and self.state_path.exists():
+            self.trusted_versions = json.loads(self.state_path.read_text(encoding="utf-8"))
 
-    def _verify_sig(self, meta: TufMetadata, key: Ed25519PublicKey) -> bool:
-        try:
-            key.verify(bytes.fromhex(meta.signatures["primary"]), meta.signed_bytes)
-            return True
-        except (InvalidSignature, KeyError, ValueError):
-            return False
-
-    def verify_slot(
-        self, image_path: Path, metadata_dir: Path
-    ) -> Tuple[bool, str]:
-        """
-        Full chain verification.
-        Rejects any role whose version is lower than the last trusted version.
-        """
-        # 1. root
-        root = self._load(metadata_dir / "root.json")
-        if not self._verify_sig(root, self.trusted_root_pubkey):
-            return False, "root signature invalid"
-        if root.version < self.trusted_versions.get("root", 0):
-            return False, f"root rollback: {root.version} < trusted"
-        self.trusted_versions["root"] = root.version
-
-        # 2. timestamp
-        ts = self._load(metadata_dir / "timestamp.json")
+    def verify_slot(self, image_path: Path, metadata_dir: Path) -> Tuple[bool, str]:
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        if ts.expires < now:
-            return False, "timestamp expired"
-        if ts.version < self.trusted_versions.get("timestamp", 0):
-            return False, f"timestamp rollback: {ts.version}"
-        self.trusted_versions["timestamp"] = ts.version
-
-        # 3. snapshot
-        snap = self._load(metadata_dir / "snapshot.json")
-        if snap.version < self.trusted_versions.get("snapshot", 0):
-            return False, f"snapshot rollback: {snap.version}"
-        if snap.payload.get("timestamp_version") != ts.version:
-            return False, "snapshot not bound to current timestamp"
-        self.trusted_versions["snapshot"] = snap.version
-
-        # 4. targets
-        targets = self._load(metadata_dir / "targets.json")
-        if targets.version < self.trusted_versions.get("targets", 0):
-            return False, f"targets rollback: {targets.version}"
-        self.trusted_versions["targets"] = targets.version
-
-        # 5. image digest
-        expected = targets.payload.get("image_sha256")
-        if not expected:
-            return False, "targets metadata missing image_sha256"
-        actual = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        roles = {}
+        try:
+            for name in ("root", "timestamp", "snapshot", "targets"):
+                meta = self._load(metadata_dir / f"{name}.json", self.trusted_root_pubkey)
+                if meta.role != name:
+                    return False, f"{name}: wrong role"
+                if meta.expires < now:
+                    return False, f"{name} expired"
+                if meta.version < self.trusted_versions.get(name, 0):
+                    return False, f"{name} rollback: {meta.version}"
+                roles[name] = meta
+            if roles["snapshot"].payload.get("timestamp_version") != roles["timestamp"].version:
+                return False, "snapshot not bound to current timestamp"
+            if roles["snapshot"].payload.get("targets_version") != roles["targets"].version:
+                return False, "targets not bound to current snapshot"
+            expected = roles["targets"].payload.get("image_sha256")
+            actual = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, InvalidSignature) as e:
+            return False, f"metadata rejected: {type(e).__name__}"
         if actual != expected:
-            return False, f"image hash mismatch: {actual} != {expected}"
-
-        return True, f"verified targets v{targets.version}, image sha256 {actual[:12]}…"
+            return False, "image hash mismatch"
+        # remember versions only after the whole chain has passed
+        self.trusted_versions = {n: m.version for n, m in roles.items()}
+        if self.state_path:
+            tmp = self.state_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.trusted_versions), encoding="utf-8")
+            tmp.replace(self.state_path)
+        return True, f"verified targets v{roles['targets'].version}, image sha256 {actual[:12]}"
 
     @staticmethod
-    def _load(path: Path) -> TufMetadata:
-        if not path.exists():
-            raise FileNotFoundError(f"TUF metadata missing: {path}")
+    def _load(path: Path, key: Ed25519PublicKey) -> TufMetadata:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        return TufMetadata(
-            role=raw["role"],
-            version=int(raw["version"]),
-            expires=raw["expires"],
-            signatures=raw["signatures"],
-            signed_bytes=bytes.fromhex(raw["signed_hex"]),
-            payload=raw.get("payload", {}),
-        )
+        signed = bytes.fromhex(raw["signed_hex"])
+        key.verify(bytes.fromhex(raw["signatures"]["primary"]), signed)  # before parsing
+        body = json.loads(signed)
+        return TufMetadata(role=body["role"], version=int(body["version"]), expires=str(body["expires"]),
+                           signatures=raw["signatures"], signed_bytes=signed, payload=body.get("payload", {}))

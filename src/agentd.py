@@ -50,6 +50,7 @@ class AgentDaemon:
             self.bwrap_bin,
             "--unshare-all",
             "--die-with-parent",
+            "--clearenv",  # host secrets in the environment must not reach agents
             "--ro-bind", "/usr", "/usr",
             "--ro-bind", "/lib", "/lib",
             "--ro-bind", "/lib64", "/lib64",

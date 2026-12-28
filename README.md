@@ -1,4 +1,4 @@
-# Project Canary — Hardest Binder
+# Project Canary — Hardest
 
 **Agentic OS control plane** that binds the classic Project Canary / Seals Agent Desktop primitives into enforceable invariants:
 
@@ -36,7 +36,7 @@ python -m src.cli admit --canary examples/stub_canary.py
 # Spawn an agent under the default policy
 python -m src.cli spawn \
   --canary examples/stub_canary.py \
-  --policy policies/default.json \
+  --policy policies/default.json --approve \
   -- echo hello-from-agent
 
 # Publish a Merkle root of the ledger

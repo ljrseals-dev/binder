@@ -31,7 +31,7 @@ class ProjectCanaryControlPlane:
         self.daemon = AgentDaemon(self.gate, bwrap_bin=bwrap_bin)
         self.ledger = Ledger(ledger_path)
         self.tuf: Optional[TufGate] = (
-            TufGate(trusted_root_pubkey) if trusted_root_pubkey else None
+            TufGate(trusted_root_pubkey, Path(ledger_path).with_suffix(".versions")) if trusted_root_pubkey else None
         )
 
     # ------------------------------------------------------------------
@@ -64,7 +64,7 @@ class ProjectCanaryControlPlane:
     # Agent path (admission + policy + daemon)
     # ------------------------------------------------------------------
     def request_agent(
-        self, policy_path: Path, command: List[str]
+        self, policy_path: Path, command: List[str], approved: bool = False
     ) -> int:
         policy = AgentPolicy.load(policy_path)
         ok, reason = policy.validate_command(command)
@@ -73,6 +73,12 @@ class ProjectCanaryControlPlane:
                 {"kind": "policy_denied", "reason": reason, "command": command}
             )
             raise PermissionError(reason)
+
+        if policy.requires_approval and not approved:
+            self.ledger.append(
+                {"kind": "policy_denied", "reason": "approval required", "command": command}
+            )
+            raise PermissionError("approval required")
 
         rec = self.daemon.spawn(policy_path, command)
         self.ledger.append(

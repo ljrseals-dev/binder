@@ -28,6 +28,7 @@ def main(argv: list | None = None) -> int:
     p_spawn.add_argument("--canary", type=Path, required=True)
     p_spawn.add_argument("--ledger", type=Path, default=Path("canary-ledger.jsonl"))
     p_spawn.add_argument("--policy", type=Path, default=Path("policies/default.json"))
+    p_spawn.add_argument("--approve", action="store_true", help="you have read the command and approve it")
     p_spawn.add_argument("command", nargs=argparse.REMAINDER)
 
     # anchor
@@ -62,7 +63,7 @@ def main(argv: list | None = None) -> int:
             ledger_path=args.ledger,
         )
         try:
-            pid = plane.request_agent(args.policy, cmd)
+            pid = plane.request_agent(args.policy, cmd, approved=args.approve)
             print(json.dumps({"pid": pid, "status": "spawned"}, indent=2))
             return 0
         except PermissionError as e:
